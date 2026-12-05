@@ -1,0 +1,83 @@
+import { create } from 'zustand';
+import type { Banner, ControlMode, GameMessage, GameModeId, GameStats, HudSnapshot, MessageTone, Screen } from '../types/game';
+
+let msgId = 1;
+
+export interface AchievementToast {
+  id: number;
+  achievementId: string;
+}
+
+interface GameStore {
+  screen: Screen;
+  mode: GameModeId;
+  controlMode: ControlMode | null;
+  paused: boolean;
+  /** Incremented to remount the engine for a fresh run. */
+  runId: number;
+  hud: HudSnapshot | null;
+  messages: GameMessage[];
+  banner: Banner | null;
+  achievementToasts: AchievementToast[];
+  lastStats: GameStats | null;
+  highScoreRank: number;
+  settingsOpen: boolean;
+  calibrating: boolean;
+
+  goToMenu: () => void;
+  chooseMode: (mode: GameModeId) => void;
+  startGame: (control: ControlMode) => void;
+  restart: () => void;
+  setPaused: (p: boolean) => void;
+  setHud: (hud: HudSnapshot) => void;
+  pushMessage: (text: string, tone: MessageTone) => void;
+  showBanner: (title: string, subtitle: string | undefined, tone: MessageTone) => void;
+  pushAchievement: (achievementId: string) => void;
+  finishGame: (stats: GameStats, rank: number) => void;
+  setSettingsOpen: (open: boolean) => void;
+  setCalibrating: (on: boolean) => void;
+}
+
+export const useGameStore = create<GameStore>()((set, get) => ({
+  screen: 'menu',
+  mode: 'survival',
+  controlMode: null,
+  paused: false,
+  runId: 0,
+  hud: null,
+  messages: [],
+  banner: null,
+  achievementToasts: [],
+  lastStats: null,
+  highScoreRank: -1,
+  settingsOpen: false,
+  calibrating: false,
+
+  goToMenu: () => set({ screen: 'menu', paused: false, hud: null, messages: [], banner: null }),
+  chooseMode: (mode) => set({ mode, screen: 'setup' }),
+  startGame: (controlMode) =>
+    set((s) => ({ controlMode, screen: 'playing', paused: false, hud: null, messages: [], banner: null, lastStats: null, runId: s.runId + 1 })),
+  restart: () => set((s) => ({ screen: 'playing', paused: false, hud: null, messages: [], banner: null, lastStats: null, runId: s.runId + 1 })),
+  setPaused: (paused) => set({ paused }),
+  setHud: (hud) => set({ hud }),
+  pushMessage: (text, tone) => {
+    const id = msgId++;
+    set((s) => ({ messages: [...s.messages.slice(-3), { id, text, tone }] }));
+    setTimeout(() => set((s) => ({ messages: s.messages.filter((m) => m.id !== id) })), 3200);
+  },
+  showBanner: (title, subtitle, tone) => {
+    const id = msgId++;
+    set({ banner: { id, title, subtitle, tone } });
+    setTimeout(() => {
+      if (get().banner?.id === id) set({ banner: null });
+    }, 2600);
+  },
+  pushAchievement: (achievementId) => {
+    const id = msgId++;
+    set((s) => ({ achievementToasts: [...s.achievementToasts, { id, achievementId }] }));
+    setTimeout(() => set((s) => ({ achievementToasts: s.achievementToasts.filter((a) => a.id !== id) })), 4000);
+  },
+  finishGame: (lastStats, highScoreRank) => set({ lastStats, highScoreRank, screen: 'gameover' }),
+  setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  setCalibrating: (calibrating) => set({ calibrating }),
+}));
