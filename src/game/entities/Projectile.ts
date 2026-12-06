@@ -1,4 +1,5 @@
 import type { WeaponId } from '../../types/game';
+import type { Shooter } from './Shooter';
 
 export type ProjectileKind = 'bullet' | 'grenade';
 
@@ -20,6 +21,8 @@ export class Projectile {
     public farDamageMul = 1,
     /** Explosion target in world space (grenades). */
     public world: { x: number; z: number } | null = null,
+    /** Who fired it (kills and pickups are credited to them). */
+    public owner: Shooter | null = null,
   ) {}
 
   get progress(): number {

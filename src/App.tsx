@@ -8,6 +8,7 @@ import { AuthModal } from './components/Auth/AuthModal';
 import { SettingsModal } from './components/Settings/SettingsModal';
 import { handTracker } from './computer-vision/handTracker';
 import { useTrackerSettingsSync } from './hooks/useHandTracking';
+import { useNet } from './net/session';
 import { useAuth } from './stores/authStore';
 import { useGameStore } from './stores/gameStore';
 import { useSettings } from './stores/settingsStore';
@@ -36,6 +37,11 @@ export default function App() {
   }, []);
 
   useEffect(() => audio.setMasterVolume(volume), [volume]);
+
+  // Back at the main menu means leaving any online game.
+  useEffect(() => {
+    if (screen === 'menu') useNet.getState().leave();
+  }, [screen]);
 
   // Only spend CPU on hand inference when it matters.
   useEffect(() => {

@@ -60,3 +60,11 @@ export const ABILITIES = {
   dodge: { cooldown: 1.6, duration: 0.55 },
   ultimate: { chargePerKill: 5, chargePerHeadshot: 3 },
 };
+
+/** Local co-op: two guns share one health pool and the team abilities, so the horde scales up. */
+export const COOP = {
+  maxHealth: 150,
+  /** Multipliers on top of the chosen difficulty. */
+  hpMul: 1.2,
+  spawnMul: 1.4,
+};

@@ -1,5 +1,6 @@
 import { clamp } from '../../utils/math';
 import type { GameEngine } from '../engine/GameEngine';
+import type { Shooter } from '../entities/Shooter';
 import type { Zombie } from '../entities/Zombie';
 import type { Pickup } from '../entities/Effects';
 import { renderBackground, renderForeground } from './background';
@@ -10,8 +11,6 @@ const FONT = '"Rubik", system-ui, sans-serif';
 export class Renderer {
   private bg: HTMLCanvasElement | null = null;
   private fg: HTMLCanvasElement | null = null;
-  /** Gun muzzle in screen space, updated every frame (projectile origin). */
-  muzzle = { x: 0, y: 0 };
 
   constructor(private engine: GameEngine) {}
 
@@ -54,12 +53,12 @@ export class Renderer {
     this.drawProjectiles(ctx);
 
     ctx.drawImage(this.fg, 0, 0, W, H);
-    this.drawGun(ctx);
+    for (const s of e.shooters) this.drawGun(ctx, s);
     ctx.restore();
 
     this.drawOverlays(ctx);
     this.drawFloatTexts(ctx);
-    this.drawCrosshair(ctx);
+    for (const s of e.shooters) this.drawCrosshair(ctx, s);
   }
 
   // ---------------------------------------------------------------------------
@@ -383,14 +382,16 @@ export class Renderer {
     }
   }
 
-  private drawGun(ctx: CanvasRenderingContext2D): void {
+  private drawGun(ctx: CanvasRenderingContext2D, shooter: Shooter): void {
     const e = this.engine;
     const vp = e.viewport;
     const W = vp.width;
     const H = vp.height;
-    const w = e.weapons;
-    const aim = e.aim;
-    const baseX = W * 0.6 + (aim.x - W / 2) * 0.12;
+    const w = shooter.weapons;
+    const aim = shooter.aim;
+    // Solo: one gun right of centre. Co-op: one gun per player, on their side.
+    const home = e.coop ? (shooter.index === 0 ? 0.3 : 0.7) : 0.6;
+    const baseX = W * home + (aim.x - W / 2) * 0.12;
     const baseY = H * 1.04;
     const reloadP = w.reloadProgress;
     const dip = reloadP !== null ? Math.sin(Math.PI * reloadP) * H * 0.18 : 0;
@@ -405,13 +406,13 @@ export class Renderer {
     ctx.save();
     ctx.translate(baseX, baseY + dip + switchDip + recoil);
     ctx.rotate(angle);
-    this.muzzle = {
+    shooter.muzzle = {
       x: baseX + Math.sin(angle) * len,
       y: baseY + dip + switchDip + recoil - Math.cos(angle) * len,
     };
 
     // Sleeve + hand
-    ctx.fillStyle = '#2f3d2a';
+    ctx.fillStyle = shooter.style.sleeve;
     ctx.beginPath();
     ctx.roundRect(-40 * s, -10 * s, 80 * s, 140 * s, 20 * s);
     ctx.fill();
@@ -615,15 +616,15 @@ export class Renderer {
     ctx.restore();
   }
 
-  private drawCrosshair(ctx: CanvasRenderingContext2D): void {
+  private drawCrosshair(ctx: CanvasRenderingContext2D, s: Shooter): void {
     const e = this.engine;
-    const { x, y } = e.aim;
+    const { x, y } = s.aim;
     const t = e.time;
-    const onTarget = !!e.aimTarget;
-    const visible = e.input.handVisible || !e.usingGestures;
-    const fireKick = e.weapons.recoil * 8;
+    const onTarget = !!s.aimTarget;
+    const visible = s.input.handVisible || !s.usesGestures;
+    const fireKick = s.weapons.recoil * 8;
     const r = 18 + fireKick;
-    const color = !visible ? 'rgba(160,160,160,0.6)' : onTarget ? (e.aimTargetHead ? '#fde047' : '#f43f5e') : '#4ade80';
+    const color = !visible ? 'rgba(160,160,160,0.6)' : onTarget ? (s.aimTargetHead ? '#fde047' : '#f43f5e') : s.style.color;
 
     ctx.save();
     ctx.translate(x, y);
@@ -648,7 +649,16 @@ export class Renderer {
     ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
     ctx.fill();
 
-    const rp = e.weapons.reloadProgress;
+    if (e.coop) {
+      // Player tag so both players can tell their crosshairs apart.
+      ctx.shadowBlur = 0;
+      ctx.font = `800 12px ${FONT}`;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = s.style.color;
+      ctx.fillText(s.style.name, r + 6, -r - 2);
+    }
+
+    const rp = s.weapons.reloadProgress;
     if (rp !== null) {
       ctx.strokeStyle = '#facc15';
       ctx.shadowColor = '#facc15';
@@ -663,11 +673,11 @@ export class Renderer {
       ctx.fillText('RELOADING', 0, r + 38);
     }
 
-    if (e.hitMarker > 0) {
+    if (s.hitMarker > 0) {
       ctx.shadowBlur = 0;
-      ctx.strokeStyle = e.hitMarkerHead ? '#fde047' : '#ffffff';
+      ctx.strokeStyle = s.hitMarkerHead ? '#fde047' : '#ffffff';
       ctx.lineWidth = 3;
-      const m = 8 + (0.15 - e.hitMarker) * 30;
+      const m = 8 + (0.15 - s.hitMarker) * 30;
       for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
         ctx.beginPath();
         ctx.moveTo(sx * m * 0.5, sy * m * 0.5);

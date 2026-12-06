@@ -208,7 +208,11 @@ class AudioManager {
     this.ambience = new Howl({ src: [toWavUrl(amb)], format: ['wav'], loop: true, volume: 0.18 });
   }
 
+  /** Online host: sees every sound the game plays so it can be replayed on the guest. */
+  tap: ((name: SoundName, opts: { rate?: number; volume?: number }) => void) | null = null;
+
   play(name: SoundName, opts: { rate?: number; volume?: number } = {}): void {
+    this.tap?.(name, opts);
     const s = this.sounds.get(name);
     if (!s) return;
     const now = performance.now() / 1000;

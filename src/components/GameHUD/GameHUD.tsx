@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ACHIEVEMENT_MAP } from '../../game/config/achievements';
 import { GAME_MODES } from '../../game/config/gameModes';
 import { useGameStore } from '../../stores/gameStore';
+import { useNet } from '../../net/session';
 import { AmmoCounter } from '../AmmoCounter/AmmoCounter';
 import { HealthBar } from '../HealthBar/HealthBar';
 import { AbilityBar } from './AbilityBar';
@@ -22,8 +23,14 @@ export function GameHUD() {
   const toasts = useGameStore((s) => s.achievementToasts);
   const setPaused = useGameStore((s) => s.setPaused);
   const screen = useGameStore((s) => s.screen);
+  const online = useGameStore((s) => s.online);
+  const netRole = useNet((s) => s.role);
   if (!hud) return null;
   const m = GAME_MODES[mode];
+  const coop = hud.players.length > 1;
+  const handsMissing = hud.players.filter((p) => p.gestures && !p.handVisible);
+  // Online: which of the two guns is this machine's.
+  const me = online ? (netRole === 'guest' ? 1 : 0) : -1;
 
   return (
     <div className="pointer-events-none absolute inset-0 select-none">
@@ -115,8 +122,19 @@ export function GameHUD() {
       <div className="absolute bottom-4 left-1/2 -translate-x-1/2">
         <AbilityBar abilities={hud.abilities} ultimateCharge={hud.ultimateCharge} showKeys={controlMode !== 'gesture'} />
       </div>
-      <div className="absolute bottom-4 right-4">
-        <AmmoCounter weapon={hud.weapon} ammo={hud.ammo} magSize={hud.magSize} reserve={hud.reserve} infinite={hud.infiniteAmmo} reloadProgress={hud.reloadProgress} />
+      <div className="absolute bottom-4 right-4 flex flex-col gap-2">
+        {hud.players.map((p, i) => (
+          <AmmoCounter
+            key={p.name}
+            weapon={p.weapon}
+            ammo={p.ammo}
+            magSize={p.magSize}
+            reserve={p.reserve}
+            infinite={hud.infiniteAmmo}
+            reloadProgress={p.reloadProgress}
+            owner={coop ? { name: i === me ? `${p.name} (you)` : p.name, color: p.color, kills: p.kills } : undefined}
+          />
+        ))}
       </div>
 
       {/* banner */}
@@ -134,13 +152,27 @@ export function GameHUD() {
         {hud.countdown !== null && hud.countdown > 0 && (
           <motion.div key={hud.countdown} className="absolute inset-0 flex flex-col items-center justify-center" initial={{ opacity: 0, scale: 2 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.5 }}>
             <div className="font-horror text-[10rem] leading-none text-toxic text-glow-green">{hud.countdown}</div>
-            <div className="text-xl font-bold text-gray-200">{controlMode === 'gesture' ? 'Raise your hand and point ☝️' : 'Grab your mouse 🖱️'}</div>
+            <div className="text-xl font-bold text-gray-200">
+              {online
+                ? `You’re ${me === 1 ? 'P2 (blue)' : 'P1 (green)'} – ${controlMode === 'gesture' ? 'raise your hand and point ☝️' : 'grab your mouse 🖱️'}`
+                : controlMode === 'gesture'
+                ? coop
+                  ? 'P1 on the left, P2 on the right – both raise a hand and point ☝️'
+                  : 'Raise your hand and point ☝️'
+                : coop
+                  ? 'P1: mouse 🖱️ · P2: arrow keys + Enter ⌨️'
+                  : 'Grab your mouse 🖱️'}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {controlMode === 'gesture' && !hud.handVisible && hud.countdown === null && screen === 'playing' && (
-        <div className="absolute left-1/2 top-[22%] -translate-x-1/2 rounded-full border border-yellow-400/40 bg-black/70 px-4 py-2 text-sm font-bold text-yellow-200">✋ Hand not detected – move it into the camera view</div>
+      {handsMissing.length > 0 && hud.countdown === null && screen === 'playing' && (
+        <div className="absolute left-1/2 top-[22%] -translate-x-1/2 rounded-full border border-yellow-400/40 bg-black/70 px-4 py-2 text-sm font-bold text-yellow-200">
+          {coop
+            ? `✋ ${handsMissing.map((p) => p.name).join(' & ')}: hand not detected – ${online ? 'move it into the camera view' : 'stay on your side of the camera'}`
+            : '✋ Hand not detected – move it into the camera view'}
+        </div>
       )}
     </div>
   );

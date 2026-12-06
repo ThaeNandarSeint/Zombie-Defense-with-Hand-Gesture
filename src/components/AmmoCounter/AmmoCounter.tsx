@@ -9,14 +9,22 @@ interface Props {
   reserve: number;
   infinite: boolean;
   reloadProgress: number | null;
+  /** Co-op: whose gun this is. */
+  owner?: { name: string; color: string; kills: number };
 }
 
-export function AmmoCounter({ weapon, ammo, magSize, reserve, infinite, reloadProgress }: Props) {
+export function AmmoCounter({ weapon, ammo, magSize, reserve, infinite, reloadProgress, owner }: Props) {
   const w = WEAPONS[weapon];
   const low = !infinite && ammo <= Math.ceil(magSize * 0.25);
   const pips = Math.min(magSize, 40);
   return (
-    <div className="panel w-64 px-4 py-3">
+    <div className="panel w-64 px-4 py-3" style={owner ? { borderLeft: `4px solid ${owner.color}` } : undefined}>
+      {owner && (
+        <div className="mb-1 flex justify-between text-[10px] font-bold uppercase tracking-widest">
+          <span style={{ color: owner.color }}>{owner.name}</span>
+          <span className="text-gray-400">{owner.kills} kills</span>
+        </div>
+      )}
       <div className="flex items-center justify-between">
         <motion.div key={weapon} initial={{ x: 20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} className="font-extrabold text-white">
           {w.emoji} {w.name}

@@ -16,6 +16,22 @@ export interface AbilityHud {
   active: boolean;
 }
 
+/** One player's gun, for the HUD. */
+export interface PlayerHud {
+  name: string;
+  color: string;
+  weapon: WeaponId;
+  ammo: number;
+  magSize: number;
+  /** -1 = infinite reserve. */
+  reserve: number;
+  reloadProgress: number | null;
+  handVisible: boolean;
+  /** Plays with a hand (so a missing hand is worth warning about). */
+  gestures: boolean;
+  kills: number;
+}
+
 export interface HudSnapshot {
   health: number;
   maxHealth: number;
@@ -24,18 +40,13 @@ export interface HudSnapshot {
   zombiesLeft: number;
   combo: number;
   multiplier: number;
-  weapon: WeaponId;
-  ammo: number;
-  magSize: number;
-  /** -1 = infinite reserve. */
-  reserve: number;
+  /** One entry per player (two in co-op). */
+  players: PlayerHud[];
   infiniteAmmo: boolean;
-  reloadProgress: number | null;
   abilities: Record<AbilityId, AbilityHud>;
   ultimateCharge: number;
   timeLeft: number | null;
   boss: { name: string; title: string; hpPct: number; phase: number } | null;
-  handVisible: boolean;
   countdown: number | null;
 }
 
@@ -53,6 +64,17 @@ export interface GameStats {
   timeSurvived: number;
   victory: boolean;
   achievements: string[];
+  /** Per-player breakdown; more than one entry means a co-op run. */
+  players: PlayerStats[];
+}
+
+export interface PlayerStats {
+  name: string;
+  color: string;
+  points: number;
+  kills: number;
+  headshots: number;
+  accuracy: number;
 }
 
 export interface HighScoreEntry {

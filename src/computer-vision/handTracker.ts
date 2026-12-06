@@ -1,5 +1,5 @@
 import { FilesetResolver, HandLandmarker, type HandLandmarkerResult } from '@mediapipe/tasks-vision';
-import type { GestureEvent, GestureFrame, HandSide, Point2 } from '../types/gesture';
+import type { GestureEvent, GestureFrame, HandSide, Point2, Point3 } from '../types/gesture';
 import { CoordinateMapper } from './coordinateMapper';
 import { GestureRecognizer, type RawHand, type RecognizerOptions } from './gestureRecognizer';
 
@@ -22,6 +22,15 @@ export interface CameraResolution {
 }
 
 type FrameListener = (frame: GestureFrame) => void;
+type FramesListener = (frames: GestureFrame[]) => void;
+
+/** Co-op: each player's aiming region covers this much of the single-player width. */
+const COOP_REGION_SCALE = 0.75;
+
+/** Mirrored (screen-oriented) x of a hand's palm, from raw landmarks. */
+function palmX(lms: Point3[]): number {
+  return 1 - (lms[0].x + lms[5].x + lms[9].x + lms[13].x + lms[17].x) / 5;
+}
 type EventListener = (event: GestureEvent) => void;
 type StateListener = (state: TrackerState) => void;
 
@@ -54,10 +63,14 @@ export function describeCameraError(err: unknown): string {
  */
 export class HandTracker {
   readonly video: HTMLVideoElement;
-  readonly recognizer = new GestureRecognizer();
-  readonly mapper = new CoordinateMapper();
+  /** One recognizer + aiming region per player; index 0 is used in single player. */
+  readonly recognizers = [new GestureRecognizer(0), new GestureRecognizer(1)];
+  readonly mappers = [new CoordinateMapper(), new CoordinateMapper()];
 
-  latest: GestureFrame | null = null;
+  /** Latest frame per active player. */
+  latestFrames: GestureFrame[] = [];
+  players: 1 | 2 = 1;
+  private calibration: Point2 = { x: 0.5, y: 0.5 };
   state: TrackerState = { status: 'idle', message: '', error: null };
 
   private landmarker: HandLandmarker | null = null;
@@ -67,7 +80,7 @@ export class HandTracker {
   private lastTs = 0;
   private lastVideoTime = -1;
   private rafId = 0;
-  private frameListeners = new Set<FrameListener>();
+  private frameListeners = new Set<FramesListener>();
   private eventListeners = new Set<EventListener>();
   private stateListeners = new Set<StateListener>();
   private eventBuffer: GestureEvent[] = [];
@@ -82,6 +95,44 @@ export class HandTracker {
 
   get ready(): boolean {
     return this.state.status === 'ready';
+  }
+
+  /** Player 1's (or the only player's) latest frame. */
+  get latest(): GestureFrame | null {
+    return this.latestFrames[0] ?? null;
+  }
+
+  get mapper(): CoordinateMapper {
+    return this.mappers[0];
+  }
+
+  /**
+   * Single player, or local co-op: two people share the camera, the hand on the
+   * left of the (mirrored) picture belongs to player 1 and the right one to player 2.
+   */
+  setPlayers(players: 1 | 2): void {
+    if (players === this.players) return;
+    this.players = players;
+    const coop = players === 2;
+    this.recognizers[0].setOptions({ ownHand: coop ? 'Left' : null, teamActions: true });
+    this.recognizers[1].setOptions({ ownHand: 'Right', teamActions: false });
+    this.recognizers.forEach((r) => r.reset());
+    this.latestFrames = [];
+    this.applyRegions();
+  }
+
+  private applyRegions(): void {
+    const [m1, m2] = this.mappers;
+    if (this.players === 1) {
+      m1.regionScale = 1;
+      m1.setCalibration(this.calibration);
+      return;
+    }
+    // Calibration only sets the height in co-op; each player gets their own half.
+    for (const [m, x] of [[m1, 0.25], [m2, 0.75]] as const) {
+      m.regionScale = COOP_REGION_SCALE;
+      m.setCalibration({ x, y: this.calibration.y });
+    }
   }
 
   /** Load the model and open the camera (idempotent). */
@@ -165,18 +216,28 @@ export class HandTracker {
   setActive(active: boolean): void {
     this.active = active;
     if (!active) {
-      this.recognizer.reset();
-      this.latest = null;
+      this.recognizers.forEach((r) => r.reset());
+      this.latestFrames = [];
     }
   }
 
-  configure(opts: Partial<RecognizerOptions> & { sensitivity?: number; calibration?: Point2 }): void {
-    this.recognizer.setOptions(opts);
-    if (opts.sensitivity !== undefined) this.mapper.sensitivity = opts.sensitivity;
-    if (opts.calibration) this.mapper.setCalibration(opts.calibration);
+  configure(opts: Partial<Pick<RecognizerOptions, 'smoothing' | 'dominantHand'>> & { sensitivity?: number; calibration?: Point2 }): void {
+    const { sensitivity, calibration, ...recognizerOpts } = opts;
+    this.recognizers.forEach((r) => r.setOptions(recognizerOpts));
+    if (sensitivity !== undefined) this.mappers.forEach((m) => (m.sensitivity = sensitivity));
+    if (calibration) this.calibration = calibration;
+    this.applyRegions();
   }
 
+  /** Player 1's (or the only player's) frames. */
   onFrame(fn: FrameListener): () => void {
+    return this.onFrames((frames) => {
+      if (frames[0]) fn(frames[0]);
+    });
+  }
+
+  /** Every active player's frame, indexed by player, once per video frame. */
+  onFrames(fn: FramesListener): () => void {
     this.frameListeners.add(fn);
     return () => this.frameListeners.delete(fn);
   }
@@ -245,10 +306,30 @@ export class HandTracker {
 
     const aspect = this.video.videoWidth / Math.max(1, this.video.videoHeight);
     this.eventBuffer.length = 0;
-    const frame = this.recognizer.process(raws, ts, aspect, this.mapper, this.eventBuffer);
-    this.latest = frame;
-    this.frameListeners.forEach((fn) => fn(frame));
+    let frames: GestureFrame[];
+    if (this.players === 1) {
+      frames = [this.recognizers[0].process(raws, ts, aspect, this.mappers[0], this.eventBuffer)];
+    } else {
+      const assigned = this.assignHands(raws);
+      frames = this.recognizers.map((r, i) => r.process(assigned, ts, aspect, this.mappers[i], this.eventBuffer));
+    }
+    this.latestFrames = frames;
+    this.frameListeners.forEach((fn) => fn(frames));
     for (const e of this.eventBuffer) this.eventListeners.forEach((fn) => fn(e));
+  }
+
+  /**
+   * Co-op: label hands by player instead of by handedness (two people may both
+   * raise a right hand). Left of the mirrored picture = player 1 ('Left').
+   */
+  private assignHands(raws: RawHand[]): RawHand[] {
+    if (raws.length === 0) return raws;
+    if (raws.length === 1) return [{ ...raws[0], side: palmX(raws[0].landmarks) < 0.5 ? 'Left' : 'Right' }];
+    const [a, b] = [...raws].sort((p, q) => palmX(p.landmarks) - palmX(q.landmarks));
+    return [
+      { ...a, side: 'Left' },
+      { ...b, side: 'Right' },
+    ];
   }
 
   private stopCamera(): void {

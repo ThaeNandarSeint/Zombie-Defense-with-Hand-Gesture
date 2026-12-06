@@ -7,11 +7,16 @@ export class AchievementSystem {
   readonly thisRun: string[] = [];
   costumeKills = 0;
 
-  constructor(private onUnlock: (id: string) => void) {
+  constructor(
+    private onUnlock: (id: string) => void,
+    /** Called for every unlock attempt, even already-owned ones (online host forwards them). */
+    private onAttempt: (id: string) => void = () => {},
+  ) {
     this.unlocked = new Set(loadAchievements());
   }
 
   unlock(id: string): void {
+    this.onAttempt(id);
     if (!ACHIEVEMENT_MAP[id] || this.unlocked.has(id)) return;
     this.unlocked.add(id);
     this.thisRun.push(id);

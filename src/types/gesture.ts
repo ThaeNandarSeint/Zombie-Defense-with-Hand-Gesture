@@ -65,6 +65,8 @@ export interface TrackedHand {
 }
 
 export interface GestureFrame {
+  /** Which player this frame belongs to (always 0 in single player). */
+  player: number;
   timestamp: number;
   hands: TrackedHand[];
   primary: TrackedHand | null;
@@ -81,6 +83,8 @@ export interface GestureFrame {
 }
 
 export interface GestureEvent {
+  /** Which player performed the gesture (always 0 in single player). */
+  player: number;
   action: GestureAction;
   time: number;
 }

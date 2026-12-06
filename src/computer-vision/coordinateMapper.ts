@@ -10,16 +10,24 @@ import { clamp } from '../utils/math';
 export class CoordinateMapper {
   center: Point2 = { x: 0.5, y: 0.5 };
   sensitivity = 1;
+  /** Horizontal size of the region relative to single player (co-op players each get half the frame). */
+  regionScale = 1;
   /** Half-extent of the camera region that maps to the full screen at sensitivity 1. */
   private readonly baseHalfX = 0.3;
   private readonly baseHalfY = 0.24;
 
+  get halfX(): number {
+    return (this.baseHalfX * this.regionScale) / this.sensitivity;
+  }
+
+  get halfY(): number {
+    return this.baseHalfY / this.sensitivity;
+  }
+
   map(p: Point2): Point2 {
-    const hx = this.baseHalfX / this.sensitivity;
-    const hy = this.baseHalfY / this.sensitivity;
     return {
-      x: clamp(0.5 + ((p.x - this.center.x) / hx) * 0.5, 0, 1),
-      y: clamp(0.5 + ((p.y - this.center.y) / hy) * 0.5, 0, 1),
+      x: clamp(0.5 + ((p.x - this.center.x) / this.halfX) * 0.5, 0, 1),
+      y: clamp(0.5 + ((p.y - this.center.y) / this.halfY) * 0.5, 0, 1),
     };
   }
 

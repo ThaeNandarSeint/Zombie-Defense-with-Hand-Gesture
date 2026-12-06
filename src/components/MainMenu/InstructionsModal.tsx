@@ -60,6 +60,15 @@ export function InstructionsModal({ open, onClose }: { open: boolean; onClose: (
               <li>Shoot the boss’s acid spit out of the air!</li>
             </ul>
           </div>
+          <div className="rounded-xl border border-white/10 bg-white/5 p-3 sm:col-span-2">
+            <b className="text-white">👥 Co-op (2 players)</b>
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-gray-400">
+              <li>Pick Co-op on the setup screen. Webcam: stand side by side, one hand each – P1 left, P2 right. Keyboard: P1 mouse, P2 arrows + Enter.</li>
+              <li>Each player has their own crosshair, gun and ammo; health, combo and abilities are shared by the team.</li>
+              <li>Team moves: both open palms 🙌 = ultimate, both fists ✊✊ = freeze.</li>
+              <li>The horde is bigger and tougher. Co-op scores are ranked on this device, with an MVP each run.</li>
+            </ul>
+          </div>
         </section>
       </div>
     </Modal>

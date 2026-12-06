@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { handTracker, type TrackerState } from '../computer-vision/handTracker';
+import { useGameStore } from '../stores/gameStore';
 import { RESOLUTIONS, useSettings } from '../stores/settingsStore';
 import type { GestureFrame } from '../types/gesture';
 
@@ -35,13 +36,20 @@ export function useTrackerSettingsSync(): void {
     };
     apply();
     let prevRes = useSettings.getState().cameraResolution;
-    return useSettings.subscribe((s) => {
+    const offSettings = useSettings.subscribe((s) => {
       apply();
       if (s.cameraResolution !== prevRes) {
         prevRes = s.cameraResolution;
         void handTracker.changeResolution(RESOLUTIONS[s.cameraResolution]);
       }
     });
+    // Solo / co-op decides how hands are split between players.
+    handTracker.setPlayers(useGameStore.getState().players);
+    const offGame = useGameStore.subscribe((s) => handTracker.setPlayers(s.players));
+    return () => {
+      offSettings();
+      offGame();
+    };
   }, []);
 }
 
@@ -49,15 +57,15 @@ export function useTrackerSettingsSync(): void {
  * Subscribe to tracker frames but only re-render when the selected value
  * changes (frames arrive at camera rate – we never push them all into React).
  */
-export function useTrackerValue<T>(select: (f: GestureFrame | null) => T): T {
-  const [value, setValue] = useState<T>(() => select(handTracker.latest));
+export function useTrackerValue<T>(select: (f: GestureFrame | null) => T, player = 0): T {
+  const [value, setValue] = useState<T>(() => select(handTracker.latestFrames[player] ?? null));
   useEffect(
     () =>
-      handTracker.onFrame((f) => {
-        const next = select(f);
+      handTracker.onFrames((frames) => {
+        const next = select(frames[player] ?? null);
         setValue((prev) => (Object.is(prev, next) ? prev : next));
       }),
-    [],
+    [player],
   );
   return value;
 }

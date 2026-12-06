@@ -4,6 +4,7 @@ import { pick, rand } from '../../utils/math';
 import { RELOAD_TAUNTS } from '../config/messages';
 import { WEAPONS, WEAPON_ORDER, type WeaponConfig } from '../config/weapons';
 import type { GameEngine } from '../engine/GameEngine';
+import type { Shooter } from '../entities/Shooter';
 
 interface WeaponAmmo {
   ammo: number;
@@ -23,7 +24,10 @@ export class WeaponSystem {
   switchAnim = 0;
   private emptyTauntCooldown = 0;
 
-  constructor(private engine: GameEngine) {
+  constructor(
+    private engine: GameEngine,
+    private shooter: Shooter,
+  ) {
     this.ammo = {
       pistol: { ammo: WEAPONS.pistol.magSize, reserve: WEAPONS.pistol.reserve },
       shotgun: { ammo: WEAPONS.shotgun.magSize, reserve: WEAPONS.shotgun.reserve },
@@ -53,11 +57,11 @@ export class WeaponSystem {
     const slot = this.ammo[this.current];
     if (this.reloading || this.engine.infiniteAmmo) return;
     if (slot.ammo >= cfg.magSize) {
-      if (manual) this.engine.floatText('Already full!', this.engine.aim.x, this.engine.aim.y - 40, '#9ca3af', 18);
+      if (manual) this.engine.floatText('Already full!', this.shooter.aim.x, this.shooter.aim.y - 40, '#9ca3af', 18);
       return;
     }
     if (slot.reserve <= 0) {
-      this.engine.message('Out of ammo for this weapon – switch with ✌️!', 'danger');
+      this.engine.message(`${this.engine.who(this.shooter)}Out of ammo for this weapon – switch with ✌️!`, 'danger');
       return;
     }
     this.reloadTimer = cfg.reloadTime;
@@ -72,7 +76,8 @@ export class WeaponSystem {
     this.fireTimer = 0.15;
     this.switchAnim = 1;
     audio.play('switch');
-    this.engine.floatText(WEAPONS[id].name, this.engine.viewport.width * 0.7, this.engine.viewport.height * 0.7, '#a3e635', 22);
+    const a = this.shooter.aim;
+    this.engine.floatText(WEAPONS[id].name, a.x, a.y + 50, this.shooter.style.color, 22);
   }
 
   switchNext(): void {
@@ -104,11 +109,16 @@ export class WeaponSystem {
     }
   }
 
-  update(dt: number): void {
-    this.fireTimer = Math.max(0, this.fireTimer - dt);
+  /** Gun animation only (also used to animate mirrored guns online). */
+  updateVisuals(dt: number): void {
     this.recoil = Math.max(0, this.recoil - dt * 6);
     this.muzzleFlash = Math.max(0, this.muzzleFlash - dt);
     this.switchAnim = Math.max(0, this.switchAnim - dt * 4);
+  }
+
+  update(dt: number): void {
+    this.fireTimer = Math.max(0, this.fireTimer - dt);
+    this.updateVisuals(dt);
     this.emptyTauntCooldown = Math.max(0, this.emptyTauntCooldown - dt);
 
     const cfg = this.config;
@@ -149,7 +159,7 @@ export class WeaponSystem {
     this.recoil = 1;
     this.muzzleFlash = 0.06;
     audio.play(cfg.sound, { rate: rand(0.92, 1.08) });
-    this.engine.fireWeapon(cfg);
+    this.engine.fireWeapon(cfg, this.shooter);
 
     if (slot.ammo === 0 && slot.reserve > 0 && !this.engine.infiniteAmmo) {
       // Auto-reload when the magazine runs dry (manual fist still works sooner).

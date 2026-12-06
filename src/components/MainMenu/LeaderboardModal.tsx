@@ -6,14 +6,17 @@ import type { GameModeId } from '../../types/game';
 import { loadHighScores } from '../../utils/storage';
 import { Modal } from '../common/Modal';
 
-type Scope = LeaderboardPeriod | 'local';
+type Scope = LeaderboardPeriod | 'local' | 'coop';
 
 const SCOPES: { id: Scope; label: string }[] = [
   { id: 'all', label: '🌍 All time' },
   { id: 'week', label: 'This week' },
   { id: 'day', label: 'Today' },
   { id: 'local', label: '📱 This device' },
+  { id: 'coop', label: '👥 Co-op (this device)' },
 ];
+
+const isDeviceScope = (s: Scope): s is 'local' | 'coop' => s === 'local' || s === 'coop';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'done'; data: Leaderboard };
 
@@ -111,8 +114,8 @@ function Row({ e }: { e: LeaderboardEntry }) {
   );
 }
 
-function LocalBoard({ mode }: { mode: GameModeId }) {
-  const list = loadHighScores()[mode] ?? [];
+function LocalBoard({ mode, coop }: { mode: GameModeId; coop: boolean }) {
+  const list = loadHighScores(coop)[mode] ?? [];
   if (list.length === 0) return <p className="py-10 text-center text-gray-400">No scores yet. The zombies are undefeated… for now.</p>;
   return (
     <table className="w-full text-sm">
@@ -146,7 +149,7 @@ export function LeaderboardModal({ open, onClose }: { open: boolean; onClose: ()
   const offline = useAuth((s) => s.status === 'offline');
   const [mode, setMode] = useState<GameModeId>('survival');
   const [scope, setScope] = useState<Scope>('all');
-  const effectiveScope = offline ? 'local' : scope;
+  const effectiveScope = offline && !isDeviceScope(scope) ? 'local' : scope;
 
   return (
     <Modal open={open} onClose={onClose} title="Leaderboard" wide>
@@ -159,7 +162,7 @@ export function LeaderboardModal({ open, onClose }: { open: boolean; onClose: ()
       </div>
       <div className="mb-4 flex flex-wrap gap-1 rounded-xl bg-black/30 p-1 text-sm">
         {SCOPES.map((s) => {
-          const disabled = offline && s.id !== 'local';
+          const disabled = offline && !isDeviceScope(s.id);
           return (
             <button
               key={s.id}
@@ -173,7 +176,7 @@ export function LeaderboardModal({ open, onClose }: { open: boolean; onClose: ()
         })}
       </div>
       {offline && <p className="mb-3 text-xs text-gray-500">The leaderboard server is unreachable, so only scores from this device are shown.</p>}
-      {effectiveScope === 'local' ? <LocalBoard mode={mode} /> : <GlobalBoard mode={mode} period={effectiveScope} />}
+      {isDeviceScope(effectiveScope) ? <LocalBoard mode={mode} coop={effectiveScope === 'coop'} /> : <GlobalBoard mode={mode} period={effectiveScope} />}
     </Modal>
   );
 }

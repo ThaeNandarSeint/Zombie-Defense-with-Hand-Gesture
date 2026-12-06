@@ -11,6 +11,10 @@ export async function submitOnlineScore(stats: GameStats, runId: number): Promis
   const { setOnlineResult } = useGameStore.getState();
   const { user, status } = useAuth.getState();
   if (status === 'offline') return;
+  if (stats.players.length > 1) {
+    setOnlineResult(runId, { state: 'coop' });
+    return;
+  }
   if (!user) {
     setOnlineResult(runId, { state: 'guest' });
     return;

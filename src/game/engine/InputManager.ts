@@ -2,30 +2,27 @@ import type { HandTracker } from '../../computer-vision/handTracker';
 import type { WeaponId } from '../../types/game';
 import type { GestureAction, GestureLabel } from '../../types/gesture';
 import { clamp } from '../../utils/math';
+import type { KeyLayout } from '../config/controls';
 
 export type InputAction = GestureAction | { switchTo: WeaponId };
 
-const KEY_ACTIONS: Record<string, GestureAction> = {
-  KeyR: 'reload',
-  KeyE: 'shield',
-  KeyG: 'grenade',
-  KeyQ: 'switch_weapon',
-  KeyA: 'dodge_left',
-  KeyD: 'dodge_right',
-  KeyF: 'freeze',
-  KeyX: 'ultimate',
-};
-
-const WEAPON_KEYS: Record<string, WeaponId> = { Digit1: 'pistol', Digit2: 'shotgun', Digit3: 'machine_gun' };
+/** Which devices drive one player's input. */
+export interface InputBinding {
+  /** Player index: selects this player's hand from the tracker. */
+  player: number;
+  /** Whether the mouse aims and fires for this player. */
+  mouse: boolean;
+  keys: KeyLayout;
+}
 
 function isEditable(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select'));
 }
 
 /**
- * Merges webcam gestures with the mouse/keyboard fallback into a single input
- * stream for the engine: a normalised aim point, trigger state and an ordered
- * queue of discrete actions.
+ * Merges one player's webcam gestures with their mouse/keyboard bindings into a
+ * single input stream for the engine: a normalised aim point, trigger state and
+ * an ordered queue of discrete actions. Co-op runs one InputManager per player.
  */
 export class InputManager {
   aim = { x: 0.5, y: 0.5 };
@@ -40,60 +37,80 @@ export class InputManager {
   private keysDown = new Set<string>();
   private cleanup: (() => void)[] = [];
   private element: HTMLElement | null = null;
+  private aimKeys: KeyLayout['aim'] = null;
 
-  attach(element: HTMLElement, tracker: HandTracker | null): void {
+  constructor(initialAim = { x: 0.5, y: 0.5 }) {
+    this.aim = { ...initialAim };
+    this.handAim = { ...initialAim };
+  }
+
+  attach(element: HTMLElement, tracker: HandTracker | null, binding: InputBinding): void {
     this.element = element;
-    const onMove = (e: MouseEvent) => {
-      if (this.handVisible) return; // the hand owns the crosshair while visible
-      const r = element.getBoundingClientRect();
-      this.aim = { x: clamp((e.clientX - r.left) / r.width, 0, 1), y: clamp((e.clientY - r.top) / r.height, 0, 1) };
-    };
-    const onDown = (e: MouseEvent) => {
-      if (e.button !== 0) return;
-      onMove(e);
-      this.queue.push('shoot_start');
-    };
-    const onUp = (e: MouseEvent) => {
-      if (e.button === 0) this.queue.push('shoot_end');
-    };
+    const { keys } = binding;
+    this.aimKeys = keys.aim;
+    const aimCodes = keys.aim ? Object.values(keys.aim) : [];
+
     const onKeyDown = (e: KeyboardEvent) => {
       // Let text fields (e.g. the sign-in form over the game-over screen) keep their keys.
       if (e.repeat || isEditable(e.target)) return;
-      this.keysDown.add(e.code);
-      if (e.code === 'Space') {
-        e.preventDefault();
-        this.queue.push('shoot_start');
-      } else if (KEY_ACTIONS[e.code]) this.queue.push(KEY_ACTIONS[e.code]);
-      else if (WEAPON_KEYS[e.code]) this.queue.push({ switchTo: WEAPON_KEYS[e.code] });
-      if (e.code.startsWith('Arrow')) e.preventDefault();
+      const code = e.code;
+      let handled = true;
+      if (keys.shoot.includes(code)) this.queue.push('shoot_start');
+      else if (keys.actions[code]) this.queue.push(keys.actions[code]);
+      else if (keys.weapons[code]) this.queue.push({ switchTo: keys.weapons[code] });
+      else if (!aimCodes.includes(code)) handled = false;
+      if (handled) {
+        this.keysDown.add(code);
+        // Space / Enter would otherwise scroll or press a focused button.
+        if (keys.shoot.includes(code) || aimCodes.includes(code)) e.preventDefault();
+      }
     };
     const onKeyUp = (e: KeyboardEvent) => {
       this.keysDown.delete(e.code);
-      if (e.code === 'Space') this.queue.push('shoot_end');
+      if (keys.shoot.includes(e.code)) this.queue.push('shoot_end');
     };
     const onBlur = () => {
       this.keysDown.clear();
       this.queue.push('shoot_end');
     };
-
-    element.addEventListener('mousemove', onMove);
-    element.addEventListener('mousedown', onDown);
-    window.addEventListener('mouseup', onUp);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
     this.cleanup.push(() => {
-      element.removeEventListener('mousemove', onMove);
-      element.removeEventListener('mousedown', onDown);
-      window.removeEventListener('mouseup', onUp);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     });
 
+    if (binding.mouse) {
+      const onMove = (e: MouseEvent) => {
+        if (this.handVisible) return; // the hand owns the crosshair while visible
+        const r = element.getBoundingClientRect();
+        this.aim = { x: clamp((e.clientX - r.left) / r.width, 0, 1), y: clamp((e.clientY - r.top) / r.height, 0, 1) };
+      };
+      const onDown = (e: MouseEvent) => {
+        if (e.button !== 0) return;
+        onMove(e);
+        this.queue.push('shoot_start');
+      };
+      const onUp = (e: MouseEvent) => {
+        if (e.button === 0) this.queue.push('shoot_end');
+      };
+      element.addEventListener('mousemove', onMove);
+      element.addEventListener('mousedown', onDown);
+      window.addEventListener('mouseup', onUp);
+      this.cleanup.push(() => {
+        element.removeEventListener('mousemove', onMove);
+        element.removeEventListener('mousedown', onDown);
+        window.removeEventListener('mouseup', onUp);
+      });
+    }
+
     if (tracker) {
       this.cleanup.push(
-        tracker.onFrame((f) => {
+        tracker.onFrames((frames) => {
+          const f = frames[binding.player];
+          if (!f) return;
           this.gestureLabel = f.label;
           if (f.aim) {
             const now = performance.now();
@@ -112,7 +129,9 @@ export class InputManager {
             this.handVisible = true;
           }
         }),
-        tracker.onGesture((e) => this.queue.push(e.action)),
+        tracker.onGesture((e) => {
+          if (e.player === binding.player) this.queue.push(e.action);
+        }),
       );
     }
   }
@@ -123,7 +142,7 @@ export class InputManager {
     this.element = null;
   }
 
-  /** Arrow-key aiming, hand-visibility timeout and inter-frame aim prediction. */
+  /** Key aiming, hand-visibility timeout and inter-frame aim prediction. */
   update(dt: number): void {
     const sinceHand = performance.now() - this.lastHandTime;
     if (this.handVisible && sinceHand > 400) {
@@ -141,15 +160,30 @@ export class InputManager {
         y: clamp(this.handAim.y + this.handVel.y * lead, 0, 1),
       };
     }
+    const k = this.aimKeys;
+    if (!k) return;
     let dx = 0;
     let dy = 0;
-    if (this.keysDown.has('ArrowLeft')) dx -= 1;
-    if (this.keysDown.has('ArrowRight')) dx += 1;
-    if (this.keysDown.has('ArrowUp')) dy -= 1;
-    if (this.keysDown.has('ArrowDown')) dy += 1;
+    if (this.keysDown.has(k.left)) dx -= 1;
+    if (this.keysDown.has(k.right)) dx += 1;
+    if (this.keysDown.has(k.up)) dy -= 1;
+    if (this.keysDown.has(k.down)) dy += 1;
     if (dx || dy) {
       this.aim = { x: clamp(this.aim.x + dx * dt * 0.8, 0, 1), y: clamp(this.aim.y + dy * dt * 0.8, 0, 1) };
     }
+  }
+
+  /**
+   * Online host: input arriving from the other player's browser instead of local
+   * devices. The aim is held as a "hand" aim so update() keeps it in place.
+   */
+  applyRemote(aim: { x: number; y: number }, handVisible: boolean, actions: InputAction[]): void {
+    this.aim = { x: clamp(aim.x, 0, 1), y: clamp(aim.y, 0, 1) };
+    this.handAim = { ...this.aim };
+    this.handVel = { x: 0, y: 0 };
+    this.handVisible = handVisible;
+    if (handVisible) this.lastHandTime = performance.now();
+    this.queue.push(...actions);
   }
 
   drain(): InputAction[] {

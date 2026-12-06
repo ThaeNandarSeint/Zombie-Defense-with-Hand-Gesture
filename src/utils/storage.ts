@@ -2,6 +2,7 @@ import type { GameModeId, HighScoreEntry } from '../types/game';
 
 const KEYS = {
   highScores: 'zd.highscores.v1',
+  coopHighScores: 'zd.highscores.coop.v1',
   achievements: 'zd.achievements.v1',
 } as const;
 
@@ -24,16 +25,17 @@ function write(key: string, value: unknown): void {
 
 export type HighScoreTable = Record<GameModeId, HighScoreEntry[]>;
 
-export function loadHighScores(): HighScoreTable {
-  return read<HighScoreTable>(KEYS.highScores, { survival: [], time_attack: [], boss_battle: [] });
+/** Solo and co-op runs are ranked in separate tables. */
+export function loadHighScores(coop = false): HighScoreTable {
+  return read<HighScoreTable>(coop ? KEYS.coopHighScores : KEYS.highScores, { survival: [], time_attack: [], boss_battle: [] });
 }
 
 /** Inserts a score, keeps the top 10 and returns its rank (0-based) or -1. */
-export function saveHighScore(mode: GameModeId, entry: HighScoreEntry): number {
-  const table = loadHighScores();
+export function saveHighScore(mode: GameModeId, coop: boolean, entry: HighScoreEntry): number {
+  const table = loadHighScores(coop);
   const list = [...(table[mode] ?? []), entry].sort((a, b) => b.score - a.score).slice(0, 10);
   table[mode] = list;
-  write(KEYS.highScores, table);
+  write(coop ? KEYS.coopHighScores : KEYS.highScores, table);
   return list.indexOf(entry);
 }
 
@@ -47,5 +49,6 @@ export function saveAchievements(ids: string[]): void {
 
 export function clearProgress(): void {
   localStorage.removeItem(KEYS.highScores);
+  localStorage.removeItem(KEYS.coopHighScores);
   localStorage.removeItem(KEYS.achievements);
 }

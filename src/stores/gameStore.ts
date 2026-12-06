@@ -6,6 +6,8 @@ let msgId = 1;
 export type OnlineResult =
   | { state: 'idle' }
   | { state: 'guest' }
+  /** Co-op runs don't go on the (solo) global leaderboard. */
+  | { state: 'coop' }
   | { state: 'saving' }
   | { state: 'saved'; rank: number | null; personalBest: boolean }
   | { state: 'error'; message: string };
@@ -19,6 +21,10 @@ interface GameStore {
   screen: Screen;
   mode: GameModeId;
   controlMode: ControlMode | null;
+  /** 1 = solo, 2 = local co-op (players on this machine). */
+  players: 1 | 2;
+  /** Online co-op selected (session state lives in net/session). */
+  online: boolean;
   paused: boolean;
   /** Incremented to remount the engine for a fresh run. */
   runId: number;
@@ -34,6 +40,10 @@ interface GameStore {
 
   goToMenu: () => void;
   chooseMode: (mode: GameModeId) => void;
+  setPlayers: (players: 1 | 2) => void;
+  setOnline: (online: boolean) => void;
+  /** Change mode without leaving the current screen (online guest follows the host). */
+  setMode: (mode: GameModeId) => void;
   startGame: (control: ControlMode) => void;
   restart: () => void;
   setPaused: (p: boolean) => void;
@@ -51,6 +61,8 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   screen: 'menu',
   mode: 'survival',
   controlMode: null,
+  players: 1,
+  online: false,
   paused: false,
   runId: 0,
   hud: null,
@@ -65,6 +77,9 @@ export const useGameStore = create<GameStore>()((set, get) => ({
 
   goToMenu: () => set({ screen: 'menu', paused: false, hud: null, messages: [], banner: null }),
   chooseMode: (mode) => set({ mode, screen: 'setup' }),
+  setPlayers: (players) => set({ players }),
+  setOnline: (online) => set({ online }),
+  setMode: (mode) => set({ mode }),
   startGame: (controlMode) =>
     set((s) => ({ controlMode, screen: 'playing', paused: false, hud: null, messages: [], banner: null, lastStats: null, runId: s.runId + 1 })),
   restart: () => set((s) => ({ screen: 'playing', paused: false, hud: null, messages: [], banner: null, lastStats: null, runId: s.runId + 1 })),

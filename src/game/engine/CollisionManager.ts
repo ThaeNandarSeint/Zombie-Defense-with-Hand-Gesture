@@ -31,14 +31,14 @@ export class CollisionManager {
 
     for (const s of eng.enemyProjectiles) {
       if (!s.dead && Math.hypot(x - s.x, y - s.y) < s.radius + 10) {
-        eng.destroySpit(s);
+        eng.destroySpit(s, p.owner);
         return { kind: 'spit' };
       }
     }
 
     for (const pk of eng.pickups) {
       if (Math.hypot(x - pk.screenX, y - pk.screenY) < pk.screenR * 1.3) {
-        eng.collectPickup(pk);
+        eng.collectPickup(pk, p.owner);
         return { kind: 'pickup' };
       }
     }
@@ -46,7 +46,7 @@ export class CollisionManager {
     const hit = this.zombieAt(x, y);
     if (!hit) return null;
     const falloff = 1 + (p.farDamageMul - 1) * Math.min(1, hit.zombie.z);
-    eng.damageZombie(hit.zombie, p.damage * falloff, hit.headshot, x, y, 'bullet');
+    eng.damageZombie(hit.zombie, p.damage * falloff, hit.headshot, x, y, 'bullet', p.owner);
     return { kind: 'zombie', zombie: hit.zombie, headshot: hit.headshot };
   }
 

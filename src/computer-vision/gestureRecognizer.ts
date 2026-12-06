@@ -43,6 +43,13 @@ export interface RecognizerOptions {
   /** 0 = raw/fast, 1 = very smooth. */
   smoothing: number;
   dominantHand: HandSide;
+  /**
+   * Co-op: aim and act only with the hand carrying this label (the tracker
+   * relabels hands per player). The other hand only counts for team gestures.
+   */
+  ownHand: HandSide | null;
+  /** Whether two-hand gestures (ultimate / freeze) fire from this recognizer. */
+  teamActions: boolean;
 }
 
 interface Sample {
@@ -95,7 +102,7 @@ export function classifyHand(f: HandFeatures, pinching: boolean): StaticGesture 
 }
 
 export class GestureRecognizer {
-  options: RecognizerOptions = { smoothing: 0.5, dominantHand: 'Right' };
+  options: RecognizerOptions = { smoothing: 0.5, dominantHand: 'Right', ownHand: null, teamActions: true };
 
   private memory = new Map<HandSide, HandMemory>();
   private candidate: GestureLabel = 'none';
@@ -126,6 +133,8 @@ export class GestureRecognizer {
   private motionBlend = 0;
   private lastTime = 0;
   private fpsEma = 0;
+
+  constructor(readonly player = 0) {}
 
   setOptions(opts: Partial<RecognizerOptions>): void {
     this.options = { ...this.options, ...opts };
@@ -201,7 +210,10 @@ export class GestureRecognizer {
     // ---- 2. Choose the aiming (primary) hand by screen position ------------
     let primary: TrackedHand | null = null;
     let secondary: TrackedHand | null = null;
-    if (hands.length === 1) primary = hands[0];
+    if (this.options.ownHand) {
+      primary = hands.find((h) => h.side === this.options.ownHand) ?? null;
+      secondary = hands.find((h) => h !== primary) ?? null;
+    } else if (hands.length === 1) primary = hands[0];
     else if (hands.length >= 2) {
       const [a, b] = hands;
       const aRight = a.features.palmCenter.x > b.features.palmCenter.x;
@@ -231,6 +243,7 @@ export class GestureRecognizer {
     let swipe: GestureLabel | null = null;
     if (t >= this.suppressUntil) {
       for (const h of hands) {
+        if (this.options.ownHand && h !== primary) continue; // co-op: only your own hand dodges
         const mem = this.memory.get(h.side);
         if (!mem) continue;
         const f = h.features;
@@ -276,7 +289,10 @@ export class GestureRecognizer {
         const blocked = action === 'reload' && (!this.reloadArmed || this.triggerHeld);
         if (action === 'reload' && !blocked) this.reloadArmed = false;
         if (action && !blocked && t >= this.suppressUntil) {
-          if (this.fire(action, t, out) && (this.stable === 'both_open' || this.stable === 'both_fist')) {
+          const team = this.stable === 'both_open' || this.stable === 'both_fist';
+          // In co-op both players' recognizers see a team gesture; only one fires it.
+          const fired = team && !this.options.teamActions ? true : this.fire(action, t, out);
+          if (fired && team) {
             // Lowering two hands shouldn't also trigger a single-hand shield/reload.
             this.suppressUntil = t + 700;
           }
@@ -297,7 +313,7 @@ export class GestureRecognizer {
         this.fire('shoot_start', t, out);
         this.reloadArmed = false;
       }
-      else out.push({ action: 'shoot_end', time: t });
+      else out.push({ player: this.player, action: 'shoot_end', time: t });
     }
 
     // ---- 7. Aim --------------------------------------------------------------
@@ -362,6 +378,7 @@ export class GestureRecognizer {
     }
 
     return {
+      player: this.player,
       timestamp: t,
       hands,
       primary,
@@ -378,7 +395,7 @@ export class GestureRecognizer {
     const last = this.lastFired.get(action) ?? -Infinity;
     if (t - last < ACTION_COOLDOWN_MS[action]) return false;
     this.lastFired.set(action, t);
-    out.push({ action, time: t });
+    out.push({ player: this.player, action, time: t });
     return true;
   }
 

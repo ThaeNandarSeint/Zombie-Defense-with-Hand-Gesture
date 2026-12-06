@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import { handTracker } from '../../computer-vision/handTracker';
 import { LABEL_DISPLAY } from '../../game/config/gestures';
+import { PLAYER_STYLES } from '../../game/config/controls';
 import { useTrackerValue } from '../../hooks/useHandTracking';
 import type { GestureAction } from '../../types/gesture';
 
@@ -16,16 +17,23 @@ const ACTION_TEXT: Partial<Record<GestureAction, string>> = {
   freeze: '✊✊ Freeze',
 };
 
-/** Shows the live gesture and flashes whenever a gesture action is recognised. */
-export function GestureIndicator({ compact = false }: { compact?: boolean }) {
-  const label = useTrackerValue((f) => f?.label ?? 'none');
-  const hands = useTrackerValue((f) => f?.hands.length ?? 0);
+const PLAYER_COLORS = PLAYER_STYLES.map((p) => p.color);
+
+/**
+ * Shows the live gesture and flashes whenever a gesture action is recognised.
+ * Pass `player` in co-op to show one player's hand (the heading then names them).
+ */
+export function GestureIndicator({ compact = false, player }: { compact?: boolean; player?: number }) {
+  const index = player ?? 0;
+  const label = useTrackerValue((f) => f?.label ?? 'none', index);
+  const hands = useTrackerValue((f) => (player === undefined ? f?.hands.length ?? 0 : f?.primary ? 1 : 0), index);
   const [flash, setFlash] = useState<{ id: number; text: string } | null>(null);
 
   useEffect(() => {
     let id = 0;
     let timer = 0;
     const off = handTracker.onGesture((e) => {
+      if (e.player !== index) return;
       const text = ACTION_TEXT[e.action];
       if (!text) return;
       setFlash({ id: ++id, text });
@@ -36,7 +44,7 @@ export function GestureIndicator({ compact = false }: { compact?: boolean }) {
       off();
       window.clearTimeout(timer);
     };
-  }, []);
+  }, [index]);
 
   const d = LABEL_DISPLAY[label];
   return (
@@ -45,9 +53,19 @@ export function GestureIndicator({ compact = false }: { compact?: boolean }) {
         {hands ? d.emoji : '🫥'}
       </motion.div>
       <div className="min-w-[7rem]">
-        <div className="text-[10px] font-semibold uppercase tracking-widest text-gray-500">Gesture</div>
+        {player === undefined ? (
+          <div className="text-[10px] font-semibold uppercase tracking-widest text-gray-500">Gesture</div>
+        ) : (
+          <div className="text-[10px] font-bold uppercase tracking-widest" style={{ color: PLAYER_COLORS[index] }}>
+            P{index + 1} gesture
+          </div>
+        )}
         <div className={`font-extrabold ${label === 'pinch' ? 'text-blood' : 'text-toxic'}`}>{hands ? d.text : 'No hand seen'}</div>
-        <div className="text-[10px] text-gray-500">{hands} hand{hands === 1 ? '' : 's'} tracked</div>
+        {player === undefined && (
+          <div className="text-[10px] text-gray-500">
+            {hands} hand{hands === 1 ? '' : 's'} tracked
+          </div>
+        )}
       </div>
       <AnimatePresence>
         {flash && (

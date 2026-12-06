@@ -5,8 +5,10 @@ import { GAME_MODES } from '../../game/config/gameModes';
 import { GAME_OVER_LINES, VICTORY_LINES } from '../../game/config/messages';
 import { useAuth } from '../../stores/authStore';
 import { useGameStore } from '../../stores/gameStore';
+import { useNet } from '../../net/session';
 import { pick } from '../../utils/math';
 import { submitOnlineScore } from '../../utils/onlineScores';
+import type { PlayerStats } from '../../types/game';
 
 function CountUp({ value }: { value: number }) {
   const mv = useMotionValue(0);
@@ -34,6 +36,8 @@ function OnlineStatus() {
   switch (result.state) {
     case 'idle':
       return null;
+    case 'coop':
+      return <div className="mt-3 text-sm text-gray-400">👥 Co-op runs are ranked on this device only – the global leaderboard is solo.</div>;
     case 'saving':
       return <div className="mt-3 text-sm text-gray-400">Posting to the global leaderboard…</div>;
     case 'guest':
@@ -67,11 +71,40 @@ function OnlineStatus() {
   }
 }
 
+/** Co-op: who carried the team. */
+function PlayerBreakdown({ players }: { players: PlayerStats[] }) {
+  const mvp = players.reduce((best, p) => (p.points > best.points ? p : best), players[0]);
+  const tie = players.every((p) => p.points === mvp.points);
+  return (
+    <div className="mt-5 grid grid-cols-2 gap-3">
+      {players.map((p) => {
+        const isMvp = !tie && p === mvp;
+        return (
+          <div key={p.name} className="rounded-xl border bg-white/5 p-3 text-left" style={{ borderColor: isMvp ? p.color : 'rgba(255,255,255,0.1)' }}>
+            <div className="flex items-center justify-between">
+              <span className="font-extrabold" style={{ color: p.color }}>
+                {p.name}
+              </span>
+              {isMvp && <span className="rounded-full bg-yellow-400 px-2 py-0.5 text-xs font-extrabold text-black">👑 MVP</span>}
+            </div>
+            <div className="text-2xl font-extrabold tabular-nums text-white">{p.points.toLocaleString()}</div>
+            <div className="text-xs text-gray-400">
+              {p.kills} kills · {p.headshots} headshots · {Math.round(p.accuracy * 100)}% accuracy
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function GameOver() {
   const stats = useGameStore((s) => s.lastStats);
   const rank = useGameStore((s) => s.highScoreRank);
   const restart = useGameStore((s) => s.restart);
   const goToMenu = useGameStore((s) => s.goToMenu);
+  const online = useGameStore((s) => s.online);
+  const net = useNet();
   const line = useMemo(() => {
     if (!stats) return '';
     if (stats.victory) return stats.mode === 'time_attack' ? 'Time’s up – and you’re still breathing!' : pick(VICTORY_LINES);
@@ -81,6 +114,9 @@ export function GameOver() {
 
   if (!stats) return null;
   const mode = GAME_MODES[stats.mode];
+  const coop = stats.players.length > 1;
+  const guest = online && net.role === 'guest';
+  const linked = net.status === 'paired';
   const items: [string, string | number][] = [
     ['Zombies eliminated', stats.kills],
     [stats.mode === 'boss_battle' ? 'Bosses defeated' : 'Waves survived', stats.wavesSurvived],
@@ -93,11 +129,12 @@ export function GameOver() {
   return (
     <motion.div className="absolute inset-0 z-40 flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
       <motion.div className="panel w-full max-w-2xl p-8 text-center" initial={{ y: 40, scale: 0.95 }} animate={{ y: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 160, damping: 18 }}>
-        <div className={`font-horror text-7xl tracking-wider ${stats.victory ? 'text-toxic text-glow-green' : 'text-blood text-glow-red'}`}>{stats.victory ? 'Victory!' : 'You got eaten'}</div>
+        <div className={`font-horror text-7xl tracking-wider ${stats.victory ? 'text-toxic text-glow-green' : 'text-blood text-glow-red'}`}>{stats.victory ? 'Victory!' : coop ? 'You both got eaten' : 'You got eaten'}</div>
         <p className="mt-2 text-lg text-gray-300">{line}</p>
 
         <div className="mt-6 text-xs uppercase tracking-widest text-gray-500">
-          {mode.emoji} {mode.name} · Final score
+          {mode.emoji} {mode.name}
+          {coop ? ' co-op · Team score' : ' · Final score'}
         </div>
         <div className="text-6xl font-extrabold tabular-nums text-white">
           <CountUp value={stats.score} />
@@ -107,8 +144,14 @@ export function GameOver() {
             🏆 NEW HIGH SCORE!
           </motion.div>
         )}
-        {rank > 0 && <div className="mt-2 text-sm font-bold text-yellow-300">#{rank + 1} on this device’s {mode.name} high scores</div>}
+        {rank > 0 && (
+          <div className="mt-2 text-sm font-bold text-yellow-300">
+            #{rank + 1} on this device’s {coop ? 'co-op ' : ''}
+            {mode.name} high scores
+          </div>
+        )}
         <OnlineStatus />
+        {coop && <PlayerBreakdown players={stats.players} />}
 
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
           {items.map(([label, value], i) => (
@@ -133,9 +176,16 @@ export function GameOver() {
         )}
 
         <div className="mt-8 flex justify-center gap-3">
-          <button className="btn btn-primary px-8 py-3 text-lg" onClick={restart} autoFocus>
-            ↻ Play again
-          </button>
+          {/* Not focused in co-op: P2 fires with Enter, and a held key would instantly restart. */}
+          {guest ? (
+            <button className="btn btn-primary px-8 py-3 text-lg" disabled>
+              {linked ? '⏳ Waiting for host to play again…' : '🔌 Host left'}
+            </button>
+          ) : (
+            <button className="btn btn-primary px-8 py-3 text-lg" onClick={restart} autoFocus={!coop}>
+              ↻ Play again{online && linked ? ' together' : ''}
+            </button>
+          )}
           <button className="btn btn-ghost px-6 py-3 text-lg" onClick={goToMenu}>
             Main menu
           </button>

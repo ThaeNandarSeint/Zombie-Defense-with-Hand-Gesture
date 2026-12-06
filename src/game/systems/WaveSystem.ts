@@ -201,7 +201,7 @@ export class WaveSystem {
     const reward = 1000 * level;
     eng.score.add(reward);
     eng.player.heal(35);
-    eng.weapons.refillAll();
+    for (const s of eng.shooters) s.weapons.refillAll();
     eng.abilities.resetCooldowns();
     eng.abilities.addCharge(50);
     eng.achievements.unlock('boss_slayer');
@@ -210,7 +210,7 @@ export class WaveSystem {
 
     if (eng.mode.id === 'boss_battle') {
       // Clear remaining minions as a reward.
-      for (const z of eng.zombies) if (z.alive) eng.killZombie(z, false, 'explosion', false);
+      for (const z of eng.zombies) if (z.alive) eng.killZombie(z, false, 'explosion', false, null);
       if (this.bossIndex >= BOSSES.length - 1) {
         this.phase = 'finished';
         eng.endGame(true, 2.5);

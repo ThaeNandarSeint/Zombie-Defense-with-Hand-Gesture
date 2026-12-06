@@ -3,6 +3,7 @@ import { purgeExpiredSessions } from './auth/sessions.js';
 import { migrate } from './db/migrate.js';
 import { pool } from './db/pool.js';
 import { createApp } from './app.js';
+import { attachMultiplayer } from './multiplayer.js';
 
 async function main() {
   const applied = await migrate();
@@ -11,6 +12,8 @@ async function main() {
   const server = createApp().listen(config.port, () => {
     console.log(`[api] listening on http://localhost:${config.port}`);
   });
+  // Online co-op relay (WebSocket upgrades on /api/mp).
+  attachMultiplayer(server, { trustProxy: !!process.env.TRUST_PROXY });
 
   const purge = setInterval(() => purgeExpiredSessions().catch((e) => console.error('[sessions] purge failed', e)), 60 * 60 * 1000);
   purge.unref();
