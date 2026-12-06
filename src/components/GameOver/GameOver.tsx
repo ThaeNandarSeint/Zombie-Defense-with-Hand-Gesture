@@ -3,8 +3,10 @@ import { useEffect, useMemo } from 'react';
 import { ACHIEVEMENT_MAP } from '../../game/config/achievements';
 import { GAME_MODES } from '../../game/config/gameModes';
 import { GAME_OVER_LINES, VICTORY_LINES } from '../../game/config/messages';
+import { useAuth } from '../../stores/authStore';
 import { useGameStore } from '../../stores/gameStore';
 import { pick } from '../../utils/math';
+import { submitOnlineScore } from '../../utils/onlineScores';
 
 function CountUp({ value }: { value: number }) {
   const mv = useMotionValue(0);
@@ -14,6 +16,55 @@ function CountUp({ value }: { value: number }) {
     return () => c.stop();
   }, [mv, value]);
   return <motion.span>{text}</motion.span>;
+}
+
+/** Global-leaderboard status for this run: saving, rank, or a prompt to sign in. */
+function OnlineStatus() {
+  const result = useGameStore((s) => s.onlineResult);
+  const stats = useGameStore((s) => s.lastStats);
+  const runId = useGameStore((s) => s.runId);
+  const user = useAuth((s) => s.user);
+  const openModal = useAuth((s) => s.openModal);
+
+  // Signed in from this screen: post the run they just finished.
+  useEffect(() => {
+    if (user && stats && result.state === 'guest') void submitOnlineScore(stats, runId);
+  }, [user, stats, runId, result.state]);
+
+  switch (result.state) {
+    case 'idle':
+      return null;
+    case 'saving':
+      return <div className="mt-3 text-sm text-gray-400">Posting to the global leaderboard…</div>;
+    case 'guest':
+      return (
+        <div className="mt-3 text-sm text-gray-300">
+          <button className="font-bold text-toxic hover:underline" onClick={() => openModal('login')}>
+            Sign in
+          </button>{' '}
+          to post this score to the global leaderboard.
+        </div>
+      );
+    case 'error':
+      return (
+        <div className="mt-3 text-sm text-red-300">
+          Couldn’t post your score: {result.message}{' '}
+          {stats && (
+            <button className="font-bold underline" onClick={() => void submitOnlineScore(stats, runId)}>
+              Retry
+            </button>
+          )}
+        </div>
+      );
+    case 'saved':
+      return (
+        <div className="mt-3 text-sm font-bold text-sky-300">
+          🌍 {result.personalBest ? 'New personal best! ' : ''}
+          {result.rank !== null ? `You’re #${result.rank.toLocaleString()} worldwide in this mode.` : 'Score posted.'}
+          {!result.personalBest && <span className="font-normal text-gray-400"> (Your best run counts on the board.)</span>}
+        </div>
+      );
+  }
 }
 
 export function GameOver() {
@@ -56,7 +107,8 @@ export function GameOver() {
             🏆 NEW HIGH SCORE!
           </motion.div>
         )}
-        {rank > 0 && <div className="mt-2 text-sm font-bold text-yellow-300">#{rank + 1} on the {mode.name} leaderboard</div>}
+        {rank > 0 && <div className="mt-2 text-sm font-bold text-yellow-300">#{rank + 1} on this device’s {mode.name} high scores</div>}
+        <OnlineStatus />
 
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
           {items.map(([label, value], i) => (

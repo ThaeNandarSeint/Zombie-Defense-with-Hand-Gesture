@@ -3,6 +3,13 @@ import type { Banner, ControlMode, GameMessage, GameModeId, GameStats, HudSnapsh
 
 let msgId = 1;
 
+export type OnlineResult =
+  | { state: 'idle' }
+  | { state: 'guest' }
+  | { state: 'saving' }
+  | { state: 'saved'; rank: number | null; personalBest: boolean }
+  | { state: 'error'; message: string };
+
 export interface AchievementToast {
   id: number;
   achievementId: string;
@@ -21,6 +28,7 @@ interface GameStore {
   achievementToasts: AchievementToast[];
   lastStats: GameStats | null;
   highScoreRank: number;
+  onlineResult: OnlineResult;
   settingsOpen: boolean;
   calibrating: boolean;
 
@@ -34,6 +42,7 @@ interface GameStore {
   showBanner: (title: string, subtitle: string | undefined, tone: MessageTone) => void;
   pushAchievement: (achievementId: string) => void;
   finishGame: (stats: GameStats, rank: number) => void;
+  setOnlineResult: (runId: number, result: OnlineResult) => void;
   setSettingsOpen: (open: boolean) => void;
   setCalibrating: (on: boolean) => void;
 }
@@ -50,6 +59,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
   achievementToasts: [],
   lastStats: null,
   highScoreRank: -1,
+  onlineResult: { state: 'idle' },
   settingsOpen: false,
   calibrating: false,
 
@@ -77,7 +87,10 @@ export const useGameStore = create<GameStore>()((set, get) => ({
     set((s) => ({ achievementToasts: [...s.achievementToasts, { id, achievementId }] }));
     setTimeout(() => set((s) => ({ achievementToasts: s.achievementToasts.filter((a) => a.id !== id) })), 4000);
   },
-  finishGame: (lastStats, highScoreRank) => set({ lastStats, highScoreRank, screen: 'gameover' }),
+  finishGame: (lastStats, highScoreRank) => set({ lastStats, highScoreRank, screen: 'gameover', onlineResult: { state: 'idle' } }),
+  setOnlineResult: (runId, onlineResult) => {
+    if (get().runId === runId && get().screen === 'gameover') set({ onlineResult });
+  },
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setCalibrating: (calibrating) => set({ calibrating }),
 }));

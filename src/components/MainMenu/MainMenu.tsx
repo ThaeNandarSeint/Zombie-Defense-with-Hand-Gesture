@@ -5,10 +5,11 @@ import { useGameStore } from '../../stores/gameStore';
 import type { GameModeId } from '../../types/game';
 import { audio } from '../../utils/audio';
 import { loadHighScores } from '../../utils/storage';
+import { UserBadge } from '../Auth/UserBadge';
 import { Logo } from '../common/Logo';
 import { AchievementsModal } from './AchievementsModal';
-import { HighScoresModal } from './HighScoresModal';
 import { InstructionsModal } from './InstructionsModal';
+import { LeaderboardModal } from './LeaderboardModal';
 import { MenuBackground } from './MenuBackground';
 
 type Panel = 'none' | 'instructions' | 'scores' | 'achievements';
@@ -27,6 +28,9 @@ export function MainMenu() {
       <MenuBackground />
       <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/45 to-black/10" />
       <div className="scanlines absolute inset-0" />
+      <div className="absolute right-4 top-4 z-20">
+        <UserBadge />
+      </div>
 
       <div className="relative z-10 flex h-full flex-col justify-center gap-6 overflow-y-auto px-[6vw] py-6">
         <Logo />
@@ -53,7 +57,7 @@ export function MainMenu() {
                   📖 How to play
                 </button>
                 <button className="btn btn-ghost" onClick={() => (click(), setPanel('scores'))}>
-                  🏆 High scores
+                  🏆 Leaderboard
                 </button>
                 <button className="btn btn-ghost" onClick={() => (click(), setPanel('achievements'))}>
                   🎖️ Achievements
@@ -107,7 +111,7 @@ export function MainMenu() {
       </div>
 
       <InstructionsModal open={panel === 'instructions'} onClose={() => setPanel('none')} />
-      <HighScoresModal open={panel === 'scores'} onClose={() => setPanel('none')} />
+      <LeaderboardModal open={panel === 'scores'} onClose={() => setPanel('none')} />
       <AchievementsModal open={panel === 'achievements'} onClose={() => setPanel('none')} />
     </div>
   );

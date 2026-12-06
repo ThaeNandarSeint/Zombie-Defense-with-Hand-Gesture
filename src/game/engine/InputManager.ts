@@ -18,6 +18,10 @@ const KEY_ACTIONS: Record<string, GestureAction> = {
 
 const WEAPON_KEYS: Record<string, WeaponId> = { Digit1: 'pistol', Digit2: 'shotgun', Digit3: 'machine_gun' };
 
+function isEditable(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select'));
+}
+
 /**
  * Merges webcam gestures with the mouse/keyboard fallback into a single input
  * stream for the engine: a normalised aim point, trigger state and an ordered
@@ -53,7 +57,8 @@ export class InputManager {
       if (e.button === 0) this.queue.push('shoot_end');
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat) return;
+      // Let text fields (e.g. the sign-in form over the game-over screen) keep their keys.
+      if (e.repeat || isEditable(e.target)) return;
       this.keysDown.add(e.code);
       if (e.code === 'Space') {
         e.preventDefault();

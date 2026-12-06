@@ -4,9 +4,11 @@ import { CameraSetup } from './components/CameraSetup/CameraSetup';
 import { CalibrationOverlay } from './components/CameraSetup/CalibrationOverlay';
 import { GameScreen } from './components/GameCanvas/GameScreen';
 import { MainMenu } from './components/MainMenu/MainMenu';
+import { AuthModal } from './components/Auth/AuthModal';
 import { SettingsModal } from './components/Settings/SettingsModal';
 import { handTracker } from './computer-vision/handTracker';
 import { useTrackerSettingsSync } from './hooks/useHandTracking';
+import { useAuth } from './stores/authStore';
 import { useGameStore } from './stores/gameStore';
 import { useSettings } from './stores/settingsStore';
 import { audio } from './utils/audio';
@@ -17,6 +19,10 @@ export default function App() {
   const calibrating = useGameStore((s) => s.calibrating);
   const volume = useSettings((s) => s.volume);
   useTrackerSettingsSync();
+
+  useEffect(() => {
+    void useAuth.getState().init();
+  }, []);
 
   // Browsers only allow audio after a user gesture.
   useEffect(() => {
@@ -59,6 +65,7 @@ export default function App() {
         )}
       </AnimatePresence>
       <SettingsModal />
+      <AuthModal />
       <AnimatePresence>{calibrating && <CalibrationOverlay key="calib" />}</AnimatePresence>
     </div>
   );

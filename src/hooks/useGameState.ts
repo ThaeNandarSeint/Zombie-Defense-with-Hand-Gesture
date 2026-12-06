@@ -3,6 +3,7 @@ import { handTracker } from '../computer-vision/handTracker';
 import { GameEngine } from '../game/engine/GameEngine';
 import { useGameStore } from '../stores/gameStore';
 import { useSettings } from '../stores/settingsStore';
+import { submitOnlineScore } from '../utils/onlineScores';
 import { saveHighScore } from '../utils/storage';
 
 /**
@@ -42,6 +43,7 @@ export function useGameEngine(canvasRef: RefObject<HTMLCanvasElement | null>): R
             date: new Date().toISOString(),
           });
           store.finishGame(stats, rank);
+          void submitOnlineScore(stats, runId);
         },
       },
     );

@@ -114,10 +114,10 @@ export function SettingsModal() {
         <button
           className="btn btn-ghost text-sm text-red-300"
           onClick={() => {
-            if (window.confirm('Delete all high scores and achievements? This cannot be undone.')) clearProgress();
+            if (window.confirm('Delete the high scores and achievements saved on this device? Your online leaderboard scores are kept. This cannot be undone.')) clearProgress();
           }}
         >
-          Clear scores & achievements
+          Clear local scores & achievements
         </button>
       </div>
     </Modal>

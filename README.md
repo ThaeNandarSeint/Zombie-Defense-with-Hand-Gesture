@@ -12,6 +12,40 @@ npm run dev      # http://localhost:5173
 npm run build    # production build in dist/
 ```
 
+### Accounts & global leaderboard (optional)
+The game works without the API: scores are then kept on the device only. To enable sign-in and the
+global leaderboard, run the Node/TypeScript API in `server/` against PostgreSQL:
+
+```bash
+brew services start postgresql@17   # or any Postgres ≥ 13
+createdb zombie_defense
+cp .env.example .env                 # adjust DATABASE_URL if needed
+npm run server:dev                   # http://localhost:3001 – migrations run on start
+npm run dev                          # in another terminal; Vite proxies /api to the server
+```
+
+Production: `npm run build && npm run server:build && npm run server:start` – the API also serves
+`dist/`, so the game and API share one origin. Set `COOKIE_SECURE=true` behind HTTPS and
+`TRUST_PROXY` to your proxy's address/hop count so rate limits see real client IPs.
+`npm run db:migrate` applies migrations without starting the server.
+
+| Endpoint | |
+|---|---|
+| `POST /api/auth/register` `{username, password}` | Create account + sign in |
+| `POST /api/auth/login` `{username, password}` | Sign in (sets an httpOnly session cookie) |
+| `POST /api/auth/logout` | Sign out (deletes the session) |
+| `GET /api/auth/me` | Current user or `null` |
+| `POST /api/scores` | Submit a finished run (signed in) |
+| `GET /api/leaderboard?mode=survival&period=all\|week\|day&limit=25` | Best run per player, ranked, plus your own row |
+
+**Security notes.** Passwords are hashed with scrypt (N=2¹⁷); sessions are random 256-bit tokens of which
+only the SHA-256 is stored, expiring after 30 days. Login/register are rate limited per IP; every
+non-GET request must be `application/json` (CSRF guard alongside `SameSite=Lax` cookies).
+
+**Leaderboard integrity.** Scores are computed in the browser, so a determined player can submit a fake
+one. The server only rejects impossible stats (ranges, headshots ≤ kills, Time Attack ≤ 90 s) and limits
+submissions to 40 per 10 minutes per user. Truly cheat-proof scores would need server-side replay/validation.
+
 Webcam access needs **https or localhost** and a recent Chrome / Edge / Firefox / Safari.
 The hand model (~7.5 MB) is fetched from Google's model CDN on first load; to self-host it, download
 `hand_landmarker.task` into `public/models/` and set `VITE_HAND_MODEL_URL=/models/hand_landmarker.task`.
@@ -56,7 +90,9 @@ The hand model (~7.5 MB) is fetched from Google's model CDN on first load; to se
 - `src/game/systems/` – weapons, health, score, waves, abilities, boss AI, achievements
 - `src/game/render/` – procedural canvas art (zombies, city, effects)
 - `src/components/` – React UI (menu, setup/calibration, HUD, pause, game over, settings)
-- `src/stores/` – Zustand (game UI state + persisted settings)
+- `src/stores/` – Zustand (game UI state, auth, persisted settings)
+- `src/api/` – typed fetch client for the API
+- `server/src/` – Express API: `routes/` (auth, scores/leaderboard), `auth/` (scrypt, sessions), `db/` (pool, SQL migrations)
 
 The engine owns all per-frame state; React only receives a HUD snapshot ~10×/s and only when it changes.
 
