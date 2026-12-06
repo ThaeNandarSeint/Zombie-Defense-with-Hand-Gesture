@@ -1,0 +1,10 @@
+node_modules
+dist
+public/mediapipe
+.git
+.claude
+.DS_Store
+.env
+docker-compose.yml
+Dockerfile
+README.md

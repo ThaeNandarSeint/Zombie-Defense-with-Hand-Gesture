@@ -1,0 +1,42 @@
+# Runs the prebuilt image from Docker Hub. No source code needed on the server.
+# Build and push it from this repo with:
+#   docker buildx build --platform linux/amd64 -t thaenandarseint/zombie_game:latest --push .
+# All values below can be overridden in a .env file next to this file.
+name: zombie-defense
+
+services:
+  frontend:
+    image: thaenandarseint/zombie_game:${IMAGE_TAG:-latest}
+    pull_policy: always
+    container_name: ${FRONTEND_CONTAINER_NAME:-zombie-defense-frontend}
+    ports:
+      # Localhost only: put a reverse proxy with HTTPS in front.
+      # Browsers only allow camera access over HTTPS.
+      - "127.0.0.1:${FRONTEND_PORT:-3001}:80"
+    restart: always
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://127.0.0.1:80",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - app_network
+
+networks:
+  app_network:
+    name: ${NETWORK_NAME:-zombie_defense_network}
+    driver: bridge
