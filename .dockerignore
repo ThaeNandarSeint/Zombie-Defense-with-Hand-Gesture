@@ -1,0 +1,11 @@
+node_modules
+dist
+server/dist
+public/mediapipe
+.env
+.env.*
+!.env.example
+.git
+.claude
+.DS_Store
+*.log

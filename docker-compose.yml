@@ -1,0 +1,105 @@
+# Zombie Defense: PostgreSQL + API (accounts, leaderboard, online co-op relay) + nginx-served game.
+#   cp .env.example .env   # set POSTGRES_PASSWORD at least
+#   docker compose up -d --build
+#   open http://localhost:8080
+# Ports bind to 127.0.0.1 by default; put a TLS reverse proxy in front for public use
+# (browsers only allow the webcam on https or localhost).
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:${POSTGRES_VERSION:-16}-alpine
+    container_name: ${DB_CONTAINER_NAME:-zombie-defense-db}
+    restart: always
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-zombie_defense}
+      POSTGRES_USER: ${POSTGRES_USER:-zombie}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    ports:
+      - "${DB_PORT:-127.0.0.1:4000}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    cpus: "${DB_CPUS:-0.5}"
+    mem_limit: ${DB_MEM_LIMIT:-256m}
+    logging: *logging
+    networks:
+      - app_network
+
+  # backend:
+  #   build:
+  #     context: .
+  #     dockerfile: docker/backend.Dockerfile
+  #   image: thaenandarseint/${IMAGE_NAME:-zombie-defense}:backend-${IMAGE_TAG:-latest}
+  #   container_name: ${BACKEND_CONTAINER_NAME:-zombie-defense-backend}
+  #   restart: always
+  #   environment:
+  #     NODE_ENV: production
+  #     PORT: 3001
+  #     DATABASE_URL: postgres://${POSTGRES_USER:-zombie}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-zombie_defense}
+  #     COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  #     SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
+  #     # Requests arrive through the frontend's nginx (a private Docker IP), which sets X-Forwarded-For.
+  #     TRUST_PROXY: uniquelocal
+  #   ports:
+  #     - "${BACKEND_PORT:-127.0.0.1:4001}:3001"
+  #   depends_on:
+  #     db:
+  #       condition: service_healthy
+  #   healthcheck:
+  #     test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3001/api/health"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+  #     start_period: 15s
+  #   cpus: "${BACKEND_CPUS:-0.5}"
+  #   mem_limit: ${BACKEND_MEM_LIMIT:-256m}
+  #   logging: *logging
+  #   networks:
+  #     - app_network
+
+  # frontend:
+  #   build:
+  #     context: .
+  #     dockerfile: docker/frontend.Dockerfile
+  #     args:
+  #       # Optional: self-hosted hand model (e.g. /models/hand_landmarker.task); empty = Google CDN.
+  #       VITE_HAND_MODEL_URL: ${VITE_HAND_MODEL_URL:-}
+  #   image: thaenandarseint/${IMAGE_NAME:-zombie-defense}:frontend-${IMAGE_TAG:-latest}
+  #   container_name: ${FRONTEND_CONTAINER_NAME:-zombie-defense-frontend}
+  #   restart: always
+  #   ports:
+  #     - "${FRONTEND_PORT:-127.0.0.1:4002}:8080"
+  #   depends_on:
+  #     backend:
+  #       condition: service_healthy
+  #   healthcheck:
+  #     test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8080"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+  #     start_period: 15s
+  #   cpus: "${FRONTEND_CPUS:-0.5}"
+  #   mem_limit: ${FRONTEND_MEM_LIMIT:-128m}
+  #   logging: *logging
+  #   networks:
+  #     - app_network
+
+volumes:
+  db_data:
+    name: ${DB_VOLUME_NAME:-zombie-defense-db-data}
+
+networks:
+  app_network:
+    name: ${NETWORK_NAME:-zombie-defense-network}
+    driver: bridge
